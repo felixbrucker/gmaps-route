@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Soft outer glow behind the non-linear route (horizontally centered: 32.2..76.0) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M39,70 C32,57 45,58 45,53 C45,47 56,55 58,47 C60,39 69,47 69,42"
+        android:strokeAlpha="0.22"
+        android:strokeColor="#FF80FFDB"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="9" />
+
+    <!-- Main non-linear winding route path ending at (69, 42) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M39,70 C32,57 45,58 45,53 C45,47 56,55 58,47 C60,39 69,47 69,42"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.8">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="69"
+                android:endY="42"
+                android:startX="39"
+                android:startY="70"
+                android:type="linear">
+                <item
+                    android:color="#FF4CC9F0"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FFFFFFFF"
+                    android:offset="0.5" />
+                <item
+                    android:color="#FFFFD166"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Start stop: live GPS pulse ring + center dot -->
+    <path
+        android:fillAlpha="0.28"
+        android:fillColor="#FF4CC9F0"
+        android:pathData="M39,70m-6.8,0a6.8,6.8 0,1 1,13.6 0a6.8,6.8 0,1 1,-13.6 0" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M39,70m-4.2,0a4.2,4.2 0,1 1,8.4 0a4.2,4.2 0,1 1,-8.4 0" />
+    <path
+        android:fillColor="#FF1A73E8"
+        android:pathData="M39,70m-2.4,0a2.4,2.4 0,1 1,4.8 0a2.4,2.4 0,1 1,-4.8 0" />
+
+    <!-- Intermediate stop 1 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M45,53m-4.2,0a4.2,4.2 0,1 1,8.4 0a4.2,4.2 0,1 1,-8.4 0" />
+    <path
+        android:fillColor="#FF52B788"
+        android:pathData="M45,53m-2.4,0a2.4,2.4 0,1 1,4.8 0a2.4,2.4 0,1 1,-4.8 0" />
+
+    <!-- Intermediate stop 2 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M58,47m-4.2,0a4.2,4.2 0,1 1,8.4 0a4.2,4.2 0,1 1,-8.4 0" />
+    <path
+        android:fillColor="#FFFFB703"
+        android:pathData="M58,47m-2.4,0a2.4,2.4 0,1 1,4.8 0a2.4,2.4 0,1 1,-4.8 0" />
+
+    <!-- Final destination teardrop pin with tip centered on (69, 42) -->
+    <path
+        android:fillAlpha="0.25"
+        android:fillColor="#FF000000"
+        android:pathData="M69,42.5m-3.5,0a3.5,1.3 0,1 1,7 0a3.5,1.3 0,1 1,-7 0" />
+    <path
+        android:pathData="M69,27 C65,27 62,30 62,34 C62,38.4 69,42 69,42 C69,42 76,38.4 76,34 C76,30 73,27 69,27 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="75"
+                android:endY="41"
+                android:startX="63"
+                android:startY="27"
+                android:type="linear">
+                <item
+                    android:color="#FFFF6B6B"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FFFF8E53"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M69,34m-2.6,0a2.6,2.6 0,1 1,5.2 0a2.6,2.6 0,1 1,-5.2 0" />
+
+</vector>
