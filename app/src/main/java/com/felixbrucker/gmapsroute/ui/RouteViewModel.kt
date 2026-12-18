@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.felixbrucker.gmapsroute.data.local.SettingsRepository
 import com.felixbrucker.gmapsroute.data.local.UserSettings
-import com.felixbrucker.gmapsroute.data.parser.ParsedPlace
 import com.felixbrucker.gmapsroute.data.repository.LocationRepository
 import com.felixbrucker.gmapsroute.data.repository.LocationResult
 import com.felixbrucker.gmapsroute.data.repository.RouteRepository
@@ -131,14 +130,8 @@ class RouteViewModel @Inject constructor(
         val activeLocation = (status as? LocationStatus.Ready)?.location
         _uiState.update { state ->
             val updatedPlaces = if (state.routeDraft.places.isNotEmpty() && activeLocation != null) {
-                val raw = state.routeDraft.places.map {
-                    ParsedPlace(
-                        name = it.name,
-                        location = LatLng(latitude = it.latitude, longitude = it.longitude),
-                    )
-                }
-                routeRepository.buildSortedPlaces(
-                    rawPlaces = raw,
+                routeRepository.updatePlaceDistances(
+                    places = state.routeDraft.places,
                     userLocation = activeLocation,
                     maxDistanceMeters = state.settings.maxDistanceMeters,
                 )
@@ -210,8 +203,27 @@ class RouteViewModel @Inject constructor(
         }
     }
 
-    fun onToggleReturnToCurrentPosition(enabled: Boolean) {
-        _uiState.update { it.copy(routeDraft = it.routeDraft.copy(returnToCurrentPosition = enabled)) }
+    fun onToggleUseLiveLocationAsStartEnd(enabled: Boolean) {
+        _uiState.update { it.copy(routeDraft = it.routeDraft.copy(useLiveLocationAsStartEnd = enabled)) }
+    }
+
+    fun onToggleReturnToStart(enabled: Boolean) {
+        _uiState.update { it.copy(routeDraft = it.routeDraft.copy(returnToStart = enabled)) }
+    }
+
+    fun onMovePlace(placeId: String, targetPlaceId: String) {
+        _uiState.update { state ->
+            val places = state.routeDraft.places.toMutableList()
+            val fromIndex = places.indexOfFirst { it.id == placeId }
+            val toIndex = places.indexOfFirst { it.id == targetPlaceId }
+            if (fromIndex == -1 || toIndex == -1 || fromIndex == toIndex) {
+                state
+            } else {
+                val place = places.removeAt(fromIndex)
+                places.add(toIndex, place)
+                state.copy(routeDraft = state.routeDraft.copy(places = places))
+            }
+        }
     }
 
     fun onTitleChanged(newTitle: String) {
@@ -229,13 +241,26 @@ class RouteViewModel @Inject constructor(
     fun onCalculateOptimalRoute() {
         val state = _uiState.value
         val activeLocation = (state.locationStatus as? LocationStatus.Ready)?.location
-        if (activeLocation == null) {
+        if (state.routeDraft.useLiveLocationAsStartEnd && activeLocation == null) {
             _uiState.update {
                 it.copy(snackbarMessage = "Live location is required. Retry GPS or use last known location.")
             }
             return
         }
-        val selected = state.routeDraft.places.filter { it.isSelected }
+        val startPlace = if (state.routeDraft.useLiveLocationAsStartEnd) {
+            null
+        } else {
+            state.routeDraft.places.firstOrNull { it.isSelected }
+        }
+        val selected = state.routeDraft.places.filter {
+            it.isSelected && it.id != startPlace?.id
+        }
+        if (selected.isEmpty()) {
+            _uiState.update {
+                it.copy(snackbarMessage = "Select at least one destination besides the start.")
+            }
+            return
+        }
 
         _uiState.update { it.copy(isLoading = true, snackbarMessage = null) }
         viewModelScope.launch {
@@ -244,7 +269,9 @@ class RouteViewModel @Inject constructor(
                     title = state.routeDraft.title,
                     userLocation = activeLocation,
                     selectedPlaces = selected,
-                    returnToCurrentPosition = state.routeDraft.returnToCurrentPosition,
+                    startPlace = startPlace,
+                    useLiveLocationAsStartEnd = state.routeDraft.useLiveLocationAsStartEnd,
+                    returnToStart = state.routeDraft.returnToStart,
                 )
                 _uiState.update {
                     it.copy(

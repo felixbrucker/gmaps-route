@@ -74,7 +74,10 @@ fun RouteMapPreview(
     ) {
         Column(modifier = Modifier.padding(8.dp)) {
             OpenFreeMapBox(pins = pins, connectInOrder = connectInOrder, onPinClick = onPinClick)
-            MapLegendRow(connectInOrder = connectInOrder)
+            MapLegendRow(
+                connectInOrder = connectInOrder,
+                hasUserLocation = pins.any { it.isUserLocation },
+            )
         }
     }
 }
@@ -201,7 +204,10 @@ private fun OpenFreeMapBox(
 }
 
 @Composable
-private fun MapLegendRow(connectInOrder: Boolean) {
+private fun MapLegendRow(
+    connectInOrder: Boolean,
+    hasUserLocation: Boolean,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -209,7 +215,7 @@ private fun MapLegendRow(connectInOrder: Boolean) {
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        LegendDot(color = USER_BLUE, label = "You")
+        LegendDot(color = USER_BLUE, label = if (hasUserLocation) "You" else "Start/end")
         LegendDot(
             color = MaterialTheme.colorScheme.primary,
             label = if (connectInOrder) "Walking route" else "Selected",
