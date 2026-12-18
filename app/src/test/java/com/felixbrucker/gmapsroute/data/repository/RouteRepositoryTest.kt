@@ -10,7 +10,6 @@ import com.felixbrucker.gmapsroute.data.remote.ValhallaTrip
 import com.felixbrucker.gmapsroute.data.remote.ValhallaTripLocation
 import com.felixbrucker.gmapsroute.domain.model.LatLng
 import com.felixbrucker.gmapsroute.domain.model.SavedPlace
-import io.mockk.capture
 import io.mockk.coEvery
 import io.mockk.mockk
 import io.mockk.slot
