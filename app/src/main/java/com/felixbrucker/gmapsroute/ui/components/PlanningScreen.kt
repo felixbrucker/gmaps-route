@@ -1,6 +1,7 @@
 package com.felixbrucker.gmapsroute.ui.components
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,11 +10,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -23,8 +29,14 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.felixbrucker.gmapsroute.domain.GeoUtils
@@ -42,7 +54,9 @@ fun PlanningScreen(
     onRetryLocation: () -> Unit,
     onUseLastKnownLocation: () -> Unit,
     onTogglePlace: (String) -> Unit,
-    onToggleReturnToCurrentPosition: (Boolean) -> Unit,
+    onMovePlace: (String, String) -> Unit,
+    onToggleUseLiveLocationAsStartEnd: (Boolean) -> Unit,
+    onToggleReturnToStart: (Boolean) -> Unit,
     onCalculateClicked: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -62,7 +76,9 @@ fun PlanningScreen(
             onRetryLocation = onRetryLocation,
             onUseLastKnownLocation = onUseLastKnownLocation,
             onTogglePlace = onTogglePlace,
-            onToggleReturnToCurrentPosition = onToggleReturnToCurrentPosition,
+            onMovePlace = onMovePlace,
+            onToggleUseLiveLocationAsStartEnd = onToggleUseLiveLocationAsStartEnd,
+            onToggleReturnToStart = onToggleReturnToStart,
             onCalculateClicked = onCalculateClicked,
             modifier = Modifier.padding(innerPadding),
         )
@@ -75,12 +91,20 @@ private fun PlanningScreenContent(
     onRetryLocation: () -> Unit,
     onUseLastKnownLocation: () -> Unit,
     onTogglePlace: (String) -> Unit,
-    onToggleReturnToCurrentPosition: (Boolean) -> Unit,
+    onMovePlace: (String, String) -> Unit,
+    onToggleUseLiveLocationAsStartEnd: (Boolean) -> Unit,
+    onToggleReturnToStart: (Boolean) -> Unit,
     onCalculateClicked: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val activeLocation = (state.locationStatus as? LocationStatus.Ready)?.location
-    val selectedCount = state.routeDraft.places.count { it.isSelected }
+    val selectedPlaces = state.routeDraft.places.filter { it.isSelected }
+    val firstSelectedPlaceId = selectedPlaces.firstOrNull()?.id
+    val destinationCount = if (state.routeDraft.useLiveLocationAsStartEnd) {
+        selectedPlaces.size
+    } else {
+        selectedPlaces.count { it.id != firstSelectedPlaceId }
+    }
     val pins = buildPlanningPins(userLocation = activeLocation, places = state.routeDraft.places)
 
     Column(
@@ -109,15 +133,21 @@ private fun PlanningScreenContent(
         PlanningPlacesList(
             places = state.routeDraft.places,
             onTogglePlace = onTogglePlace,
+            onMovePlace = onMovePlace,
+            startPlaceId = if (state.routeDraft.useLiveLocationAsStartEnd) null else firstSelectedPlaceId,
             modifier = Modifier.weight(1f),
         )
+        UseLiveLocationAsStartEndToggleRow(
+            useLiveLocationAsStartEnd = state.routeDraft.useLiveLocationAsStartEnd,
+            onToggle = onToggleUseLiveLocationAsStartEnd,
+        )
         ReturnToStartToggleRow(
-            returnToCurrentPosition = state.routeDraft.returnToCurrentPosition,
-            onToggle = onToggleReturnToCurrentPosition,
+            returnToStart = state.routeDraft.returnToStart,
+            onToggle = onToggleReturnToStart,
         )
         CalculateRouteButton(
-            selectedCount = selectedCount,
-            hasLocation = activeLocation != null,
+            selectedCount = destinationCount,
+            canUseStart = !state.routeDraft.useLiveLocationAsStartEnd || activeLocation != null,
             isLoading = state.isLoading,
             onCalculateClicked = onCalculateClicked,
         )
@@ -199,19 +229,73 @@ private fun LocationBannerActions(
 private fun PlanningPlacesList(
     places: List<SavedPlace>,
     onTogglePlace: (String) -> Unit,
+    onMovePlace: (String, String) -> Unit,
+    startPlaceId: String?,
     modifier: Modifier = Modifier,
 ) {
     if (places.isEmpty()) {
         EmptyPlacesHint(modifier = modifier)
         return
     }
+    val listState = rememberLazyListState()
+    val draggedPlaceId = remember { mutableStateOf<String?>(null) }
+    val draggedItemTop = remember { mutableFloatStateOf(0f) }
+    val currentPlaces = rememberUpdatedState(places)
+    val currentOnMovePlace = rememberUpdatedState(onMovePlace)
     LazyColumn(
+        state = listState,
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         items(items = places, key = { it.id }) { place ->
-            SavedPlaceRow(place = place, onTogglePlace = onTogglePlace)
+            val itemInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == place.id }
+            val dragOffset = if (draggedPlaceId.value == place.id && itemInfo != null) {
+                draggedItemTop.floatValue - itemInfo.offset
+            } else {
+                0f
+            }
+            SavedPlaceRow(
+                place = place,
+                onTogglePlace = onTogglePlace,
+                isStartEnd = place.id == startPlaceId,
+                dragOffset = dragOffset,
+                onDragStart = {
+                    draggedPlaceId.value = place.id
+                    draggedItemTop.floatValue = itemInfo?.offset?.toFloat() ?: 0f
+                },
+                onDrag = { deltaY ->
+                    draggedItemTop.floatValue += deltaY
+                    moveDraggedPlace(
+                        draggedPlaceId = draggedPlaceId.value,
+                        draggedItemTop = draggedItemTop.floatValue,
+                        listState = listState,
+                        places = currentPlaces.value,
+                        onMovePlace = currentOnMovePlace.value,
+                    )
+                },
+                onDragEnd = { draggedPlaceId.value = null },
+            )
         }
+    }
+}
+
+private fun moveDraggedPlace(
+    draggedPlaceId: String?,
+    draggedItemTop: Float,
+    listState: LazyListState,
+    places: List<SavedPlace>,
+    onMovePlace: (String, String) -> Unit,
+) {
+    val draggedItem = listState.layoutInfo.visibleItemsInfo
+        .firstOrNull { it.key == draggedPlaceId } ?: return
+    val draggedCenter = draggedItemTop + draggedItem.size / 2f
+    val target = listState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
+        draggedCenter >= item.offset && draggedCenter <= item.offset + item.size
+    } ?: return
+    val draggedId = draggedPlaceId ?: return
+    val targetId = target.key as? String ?: return
+    if (places.indexOfFirst { it.id == draggedId } != places.indexOfFirst { it.id == targetId }) {
+        onMovePlace(draggedId, targetId)
     }
 }
 
@@ -234,6 +318,11 @@ private fun EmptyPlacesHint(modifier: Modifier = Modifier) {
 private fun SavedPlaceRow(
     place: SavedPlace,
     onTogglePlace: (String) -> Unit,
+    isStartEnd: Boolean,
+    dragOffset: Float,
+    onDragStart: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
 ) {
     val containerColor = if (place.isSelected) {
         MaterialTheme.colorScheme.surface
@@ -244,10 +333,18 @@ private fun SavedPlaceRow(
     Card(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer { translationY = dragOffset }
             .clickable { onTogglePlace(place.id) },
         colors = CardDefaults.cardColors(containerColor = containerColor),
     ) {
-        SavedPlaceRowContent(place = place, onTogglePlace = onTogglePlace)
+        SavedPlaceRowContent(
+            place = place,
+            onTogglePlace = onTogglePlace,
+            isStartEnd = isStartEnd,
+            onDragStart = onDragStart,
+            onDrag = onDrag,
+            onDragEnd = onDragEnd,
+        )
     }
 }
 
@@ -255,6 +352,10 @@ private fun SavedPlaceRow(
 private fun SavedPlaceRowContent(
     place: SavedPlace,
     onTogglePlace: (String) -> Unit,
+    isStartEnd: Boolean,
+    onDragStart: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
 ) {
     val subtitle = if (place.distanceFromUserMeters.isNaN()) {
         "Distance pending location"
@@ -284,29 +385,92 @@ private fun SavedPlaceRowContent(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (isStartEnd) {
+                Text(
+                    text = "Start/end",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
         }
+        DragHandle(
+            onDragStart = onDragStart,
+            onDrag = onDrag,
+            onDragEnd = onDragEnd,
+        )
     }
 }
 
 @Composable
+private fun DragHandle(
+    onDragStart: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
+) {
+    val currentOnDragStart = rememberUpdatedState(onDragStart)
+    val currentOnDrag = rememberUpdatedState(onDrag)
+    val currentOnDragEnd = rememberUpdatedState(onDragEnd)
+    Icon(
+        imageVector = Icons.Default.DragHandle,
+        contentDescription = "Reorder place",
+        modifier = Modifier.pointerInput(Unit) {
+            detectDragGesturesAfterLongPress(
+                onDragStart = { currentOnDragStart.value() },
+                onDragEnd = { currentOnDragEnd.value() },
+                onDragCancel = { currentOnDragEnd.value() },
+                onDrag = { change, dragAmount ->
+                    change.consume()
+                    currentOnDrag.value(dragAmount.y)
+                },
+            )
+        },
+    )
+}
+
+@Composable
+private fun UseLiveLocationAsStartEndToggleRow(
+    useLiveLocationAsStartEnd: Boolean,
+    onToggle: (Boolean) -> Unit,
+) {
+    ToggleRow(
+        label = "Use live location as start/end",
+        checked = useLiveLocationAsStartEnd,
+        onToggle = onToggle,
+    )
+}
+
+@Composable
 private fun ReturnToStartToggleRow(
-    returnToCurrentPosition: Boolean,
+    returnToStart: Boolean,
+    onToggle: (Boolean) -> Unit,
+) {
+    ToggleRow(
+        label = "Return to start",
+        checked = returnToStart,
+        onToggle = onToggle,
+    )
+}
+
+@Composable
+private fun ToggleRow(
+    label: String,
+    checked: Boolean,
     onToggle: (Boolean) -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onToggle(!returnToCurrentPosition) }
+            .clickable { onToggle(!checked) }
             .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
-            text = "Return to current position",
+            text = label,
             style = MaterialTheme.typography.bodyMedium,
         )
         Switch(
-            checked = returnToCurrentPosition,
+            checked = checked,
             onCheckedChange = onToggle,
         )
     }
@@ -315,13 +479,13 @@ private fun ReturnToStartToggleRow(
 @Composable
 private fun CalculateRouteButton(
     selectedCount: Int,
-    hasLocation: Boolean,
+    canUseStart: Boolean,
     isLoading: Boolean,
     onCalculateClicked: () -> Unit,
 ) {
     Button(
         onClick = onCalculateClicked,
-        enabled = selectedCount >= 1 && hasLocation && !isLoading,
+        enabled = selectedCount >= 1 && canUseStart && !isLoading,
         modifier = Modifier
             .fillMaxWidth()
             .height(50.dp),

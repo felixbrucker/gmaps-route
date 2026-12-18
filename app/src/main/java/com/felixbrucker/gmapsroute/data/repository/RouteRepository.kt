@@ -76,32 +76,59 @@ class RouteRepository @Inject constructor(
         }
     }
 
+    fun updatePlaceDistances(
+        places: List<SavedPlace>,
+        userLocation: LatLng,
+        maxDistanceMeters: Double,
+    ): List<SavedPlace> {
+        return places.map { place ->
+            val distance = GeoUtils.haversineMeters(
+                userLocation,
+                LatLng(latitude = place.latitude, longitude = place.longitude),
+            )
+            place.copy(
+                distanceFromUserMeters = distance,
+                isSelected = distance <= maxDistanceMeters,
+            )
+        }
+    }
+
     suspend fun calculateOptimalRoute(
         title: String,
-        userLocation: LatLng,
+        userLocation: LatLng?,
         selectedPlaces: List<SavedPlace>,
-        returnToCurrentPosition: Boolean,
+        startPlace: SavedPlace?,
+        useLiveLocationAsStartEnd: Boolean,
+        returnToStart: Boolean,
     ): OptimizedRoute = withContext(Dispatchers.IO) {
         require(selectedPlaces.isNotEmpty()) { "Select at least one destination." }
 
+        val start = if (useLiveLocationAsStartEnd) {
+            val liveLocation = requireNotNull(userLocation) { "Live location is required." }
+            Pair("Current Location", liveLocation)
+        } else {
+            val firstPlace = requireNotNull(startPlace) { "Select a start place." }
+            Pair(firstPlace.name, LatLng(latitude = firstPlace.latitude, longitude = firstPlace.longitude))
+        }
+        val waypoints = selectedPlaces
         val locations = buildList {
-            add(ValhallaLocation(lat = userLocation.latitude, lon = userLocation.longitude, type = "break"))
-            for (place in selectedPlaces) {
+            add(ValhallaLocation(lat = start.second.latitude, lon = start.second.longitude, type = "break"))
+            for (place in waypoints) {
                 add(ValhallaLocation(lat = place.latitude, lon = place.longitude, type = "break"))
             }
-            if (returnToCurrentPosition) {
-                add(ValhallaLocation(lat = userLocation.latitude, lon = userLocation.longitude, type = "break"))
+            if (returnToStart) {
+                add(ValhallaLocation(lat = start.second.latitude, lon = start.second.longitude, type = "break"))
             }
         }
 
         val placeMap = mutableMapOf<Int, Pair<String, LatLng>>()
-        placeMap[0] = Pair("Current Location", userLocation)
-        for ((idx, place) in selectedPlaces.withIndex()) {
+        placeMap[0] = start
+        for ((idx, place) in waypoints.withIndex()) {
             placeMap[idx + 1] = Pair(place.name, LatLng(latitude = place.latitude, longitude = place.longitude))
         }
-        if (returnToCurrentPosition) {
-            val returnIndex = selectedPlaces.size + 1
-            placeMap[returnIndex] = Pair("Return to Start", userLocation)
+        if (returnToStart) {
+            val returnIndex = waypoints.size + 1
+            placeMap[returnIndex] = Pair("Return to Start", start.second)
         }
 
         val request = ValhallaOptimizedRouteRequest(
@@ -126,12 +153,12 @@ class RouteRepository @Inject constructor(
 
         for ((orderIndex, tripLoc) in tripLocations.withIndex()) {
             val originalIndex = tripLoc.originalIndex ?: orderIndex
-            val (name, coords) = placeMap[originalIndex] ?: Pair("Stop $orderIndex", LatLng(latitude = tripLoc.lat ?: userLocation.latitude, longitude = tripLoc.lon ?: userLocation.longitude))
+            val (name, coords) = placeMap[originalIndex] ?: Pair("Stop $orderIndex", LatLng(latitude = tripLoc.lat ?: start.second.latitude, longitude = tripLoc.lon ?: start.second.longitude))
 
-            val stopName = if (returnToCurrentPosition && orderIndex == tripLocations.lastIndex) {
+            val stopName = if (returnToStart && orderIndex == tripLocations.lastIndex) {
                 "Return to Start"
             } else if (orderIndex == 0) {
-                "Current Location"
+                start.first
             } else {
                 name
             }
@@ -142,7 +169,7 @@ class RouteRepository @Inject constructor(
                     name = stopName,
                     latitude = tripLoc.lat ?: coords.latitude,
                     longitude = tripLoc.lon ?: coords.longitude,
-                    isOriginOrReturn = if (returnToCurrentPosition) {
+                    isOriginOrReturn = if (returnToStart) {
                         orderIndex == 0 || orderIndex == tripLocations.lastIndex
                     } else {
                         orderIndex == 0

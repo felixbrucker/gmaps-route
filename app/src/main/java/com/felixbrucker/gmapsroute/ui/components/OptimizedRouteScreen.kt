@@ -277,8 +277,11 @@ private fun RouteActionButtons(
 
 private fun buildOptimizedPins(stops: List<OptimizedStop>): List<MapPin> {
     val result = mutableListOf<MapPin>()
+    val startsAtCurrentLocation = stops.firstOrNull()?.name == "Current Location"
     for ((index, stop) in stops.withIndex()) {
-        if (index == stops.lastIndex && stop.isOriginOrReturn) {
+        val isCurrentLocation = startsAtCurrentLocation &&
+            (index == 0 || index == stops.lastIndex && stop.isOriginOrReturn)
+        if (isCurrentLocation) {
             result.add(
                 MapPin(
                     label = "",
@@ -291,10 +294,10 @@ private fun buildOptimizedPins(stops: List<OptimizedStop>): List<MapPin> {
         } else {
             result.add(
                 MapPin(
-                    label = if (stop.isOriginOrReturn) "" else "$index",
+                    label = if (stop.isOriginOrReturn) "S" else "$index",
                     location = LatLng(latitude = stop.latitude, longitude = stop.longitude),
                     isSelected = true,
-                    isUserLocation = stop.isOriginOrReturn,
+                    isUserLocation = false,
                     placeId = null,
                 ),
             )

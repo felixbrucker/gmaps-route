@@ -16,7 +16,8 @@ data class SavedPlace(
 
 data class RouteDraft(
     val title: String = "",
-    val returnToCurrentPosition: Boolean = false,
+    val useLiveLocationAsStartEnd: Boolean = true,
+    val returnToStart: Boolean = false,
     val places: List<SavedPlace> = emptyList(),
 )
 
